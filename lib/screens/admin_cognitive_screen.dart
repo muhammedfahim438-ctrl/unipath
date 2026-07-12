@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
 import 'dart:convert';
-// ignore: avoid_web_libraries_in_flutter
-import 'dart:html' as html;
+import 'dart:io';
 
 // ─────────────────────────────────────────
 //  Admin Cognitive Screen
@@ -227,7 +229,7 @@ class _AdminCognitiveScreenState extends State<AdminCognitiveScreen>
     }
   }
 
-  void _downloadCSV() {
+  Future<void> _downloadCSV() async {
     if (_results.isEmpty) {
       _showSnack('No results to export.');
       return;
@@ -267,16 +269,22 @@ class _AdminCognitiveScreenState extends State<AdminCognitiveScreen>
       );
     }
 
-    final bytes = utf8.encode(buffer.toString());
-    final blob = html.Blob([bytes], 'text/csv');
-    final url = html.Url.createObjectUrlFromBlob(blob);
-    final anchor = html.AnchorElement(href: url)
-      ..setAttribute(
-          'download',
-          'cognitive_results_\${DateTime.now().toIso8601String().substring(0, 10)}.csv')
-      ..click();
-    html.Url.revokeObjectUrl(url);
-    anchor.remove();
+    final csvString = buffer.toString();
+    if (kIsWeb) {
+      _showSnack('Use the desktop browser to download CSV.');
+    } else {
+      try {
+        final dir = await getTemporaryDirectory();
+        final fileName = 'cognitive_results_\${DateTime.now().toIso8601String().substring(0, 10)}.csv';
+        final file = File('\${dir.path}/\$fileName');
+        await file.writeAsString(csvString);
+        await SharePlus.instance.share(
+          ShareParams(files: [XFile(file.path)], text: 'Cognitive Assessment Results'),
+        );
+      } catch (e) {
+        _showSnack('Export failed: \$e');
+      }
+    }
 
     _showSnack('CSV downloaded!');
   }
