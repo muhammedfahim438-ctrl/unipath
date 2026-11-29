@@ -6,6 +6,7 @@ import 'package:unipath/data/services/auth_service.dart';
 import 'package:unipath/data/services/email_otp_service.dart';
 import 'package:unipath/core/theme/app_theme.dart';
 import 'package:unipath/core/utils/auth_error_message.dart';
+import 'package:unipath/core/utils/validators.dart';
 import 'package:unipath/presentation/widgets/glass/glass_components.dart';
 import 'package:unipath/presentation/screens/auth/email_otp_screen.dart';
 import 'package:unipath/presentation/screens/auth/student_login_screen.dart';
@@ -180,19 +181,12 @@ class _RegisterScreenState extends State<RegistrationScreen> {
               return '$label is required';
             }
             if (fieldType == 'name') {
-              if (v.length < 3) {
-                return 'Name must be at least 3 characters';
-              }
-              if (!RegExp(r'^[a-zA-Z\s]+$').hasMatch(v)) {
-                return 'Name must contain only letters';
+              if (!isValidPersonName(v)) {
+                return 'Enter a name of at least 3 letters';
               }
             }
-            if (fieldType == 'email') {
-              if (!RegExp(
-                      r'^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$')
-                  .hasMatch(v)) {
-                return 'Enter a valid email (must contain @)';
-              }
+            if (fieldType == 'email' && !isValidEmail(v)) {
+              return 'Enter a valid email address';
             }
             if (fieldType == 'phone') {
               if (v.length != 10 ||
@@ -547,19 +541,25 @@ class _RegisterScreenState extends State<RegistrationScreen> {
                         fontSize: 13,
                       ),
                     ),
-                    GestureDetector(
-                      onTap: () => Navigator.pushReplacement(
-                        context,
-                        MaterialPageRoute(
-                          builder: (context) => const StudentLoginScreen(),
+                    Semantics(
+                      button: true,
+                      label: 'Login',
+                      excludeSemantics: true,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => Navigator.pushReplacement(
+                          context,
+                          MaterialPageRoute(
+                            builder: (context) => const StudentLoginScreen(),
+                          ),
                         ),
-                      ),
-                      child: const Text(
-                        'Login',
-                        style: TextStyle(
-                          color: AppColors.primary,
-                          fontWeight: FontWeight.w700,
-                          fontSize: 13,
+                        child: const Text(
+                          'Login',
+                          style: TextStyle(
+                            color: AppColors.primary,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 13,
+                          ),
                         ),
                       ),
                     ),

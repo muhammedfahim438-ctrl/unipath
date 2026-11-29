@@ -347,23 +347,46 @@ class _DashboardScreenState extends State<StudentHomeScreen> {
     }
   }
 
+  String get _appointmentSummary {
+    final appointment = _nextAppointment;
+    if (appointment == null) return '';
+    final date = appointment['date']?.toString().trim() ?? '';
+    final time = appointment['time']?.toString().trim() ?? '';
+    final session = (appointment['session'] ?? appointment['slot'])
+        ?.toString()
+        .trim();
+    return [date, time, session ?? '']
+        .where((part) => part.isNotEmpty)
+        .join(' • ');
+  }
+
   // Pages for bottom nav (index 0 = home/dashboard)
   void _onNavTap(int index) {
+    if (index == 0) return;
     setState(() => _selectedIndex = index);
+
+    Widget page;
     switch (index) {
       case 1:
-        Navigator.push(context,
-            MaterialPageRoute(builder: (_) => const MyAppointmentsScreen()));
+        page = const MyAppointmentsScreen();
         break;
       case 2:
-        Navigator.push(context,
-            MaterialPageRoute(builder: (_) => const AiChatScreen()));
+        page = const AiChatScreen();
         break;
       case 3:
-        Navigator.push(context,
-            MaterialPageRoute(builder: (_) => const StudentProfileScreen()));
+        page = const StudentProfileScreen();
         break;
+      default:
+        return;
     }
+
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => page),
+    ).then((_) {
+      // Returning from a tab restores Home as the active destination.
+      if (mounted) setState(() => _selectedIndex = 0);
+    });
   }
 
   @override
@@ -543,68 +566,72 @@ class _DashboardScreenState extends State<StudentHomeScreen> {
               // ── Upcoming Appointment Banner ──
               // Only shown when the student has a real upcoming appointment
               if (_nextAppointment != null)
-                GestureDetector(
-                  onTap: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                        builder: (_) => const MyAppointmentsScreen()),
-                  ),
-                  child: Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [
-                          AppColors.primary,
-                          AppColors.primaryDark,
-                        ],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                      ),
-                      borderRadius: BorderRadius.circular(20),
+                Semantics(
+                  button: true,
+                  label: 'View upcoming session: $_appointmentSummary',
+                  excludeSemantics: true,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                          builder: (_) => const MyAppointmentsScreen()),
                     ),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 50,
-                          height: 50,
-                          decoration: BoxDecoration(
-                            color: AppColors.white.withValues(alpha: 0.15),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: const Icon(CupertinoIcons.calendar,
-                              color: AppColors.white, size: 26),
+                    child: Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(
+                          colors: [
+                            AppColors.primary,
+                            AppColors.primaryDark,
+                          ],
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
                         ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Text(
-                                'Upcoming Session',
-                                style: TextStyle(
-                                  color: AppColors.white,
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                // e.g. "9 JUNE • 05:00 PM • Slot 1"
-                                '${_nextAppointment!['date'] ?? ''}'
-                                ' • ${_nextAppointment!['time'] ?? ''}'
-                                ' • ${_nextAppointment!['slot'] ?? ''}',
-                                style: const TextStyle(
-                                  color: AppColors.white,
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ],
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 50,
+                            height: 50,
+                            decoration: BoxDecoration(
+                              color: AppColors.white.withValues(alpha: 0.15),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: const Icon(CupertinoIcons.calendar,
+                                color: AppColors.white, size: 26),
                           ),
-                        ),
-                        const Icon(CupertinoIcons.chevron_forward,
-                            color: AppColors.white, size: 16),
-                      ],
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'Upcoming Session',
+                                  style: TextStyle(
+                                    color: AppColors.white,
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  // e.g. "9 JUNE • 05:00 PM • Counselling Session"
+                                  _appointmentSummary,
+                                  style: const TextStyle(
+                                    color: AppColors.white,
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const Icon(CupertinoIcons.chevron_forward,
+                              color: AppColors.white, size: 16),
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -657,10 +684,15 @@ class _CognitiveLevelBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        width: double.infinity,
+    return Semantics(
+      button: true,
+      label: 'Start Cognitive Level Test',
+      excludeSemantics: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Container(
+          width: double.infinity,
         padding: const EdgeInsets.all(20),
         decoration: BoxDecoration(
           gradient: const LinearGradient(
@@ -781,7 +813,8 @@ class _CognitiveLevelBanner extends StatelessWidget {
           ],
         ),
       ),
-    );
+    ),
+  );
   }
 }
 
@@ -828,6 +861,7 @@ class _FeatureCard extends StatelessWidget {
       blur: 18,
       padding: const EdgeInsets.all(18),
       onTap: onTap,
+      semanticLabel: title,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisAlignment: MainAxisAlignment.spaceBetween,

@@ -4,6 +4,7 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import 'package:unipath/core/theme/app_theme.dart';
 import 'package:unipath/core/utils/auth_error_message.dart';
+import 'package:unipath/core/utils/validators.dart';
 import 'package:unipath/data/services/email_otp_service.dart';
 import 'package:unipath/presentation/widgets/glass/glass_components.dart';
 import 'package:unipath/presentation/screens/auth/email_otp_screen.dart';
@@ -184,9 +185,7 @@ class _StudentLoginScreenState extends State<StudentLoginScreen> {
                         if (email.isEmpty) {
                           return 'Please enter your email';
                         }
-                        if (!RegExp(
-                                r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$')
-                            .hasMatch(email)) {
+                        if (!isValidEmail(email)) {
                           return 'Please enter a valid email address';
                         }
                         return null;
@@ -241,20 +240,26 @@ class _StudentLoginScreenState extends State<StudentLoginScreen> {
                               fontSize: 13,
                             ),
                           ),
-                          GestureDetector(
-                            onTap: () => Navigator.pushReplacement(
-                              context,
-                              MaterialPageRoute(
-                                builder: (context) =>
-                                    const RegistrationScreen(),
+                          Semantics(
+                            button: true,
+                            label: 'Register now',
+                            excludeSemantics: true,
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: () => Navigator.pushReplacement(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (context) =>
+                                      const RegistrationScreen(),
+                                ),
                               ),
-                            ),
-                            child: const Text(
-                              'Register now',
-                              style: TextStyle(
-                                color: AppColors.primary,
-                                fontWeight: FontWeight.w700,
-                                fontSize: 13,
+                              child: const Text(
+                                'Register now',
+                                style: TextStyle(
+                                  color: AppColors.primary,
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 13,
+                                ),
                               ),
                             ),
                           ),

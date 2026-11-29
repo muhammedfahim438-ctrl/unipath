@@ -102,6 +102,7 @@ class GlassPanel extends StatelessWidget {
                 button: true,
                 enabled: true,
                 label: semanticLabel,
+                excludeSemantics: semanticLabel != null,
                 child: InkWell(
                   onTap: onTap,
                   borderRadius: BorderRadius.circular(radius),
@@ -253,6 +254,7 @@ class GlassPrimaryButton extends StatelessWidget {
           button: true,
           enabled: enabled,
           label: label,
+          excludeSemantics: true,
           child: InkWell(
             onTap: enabled ? onPressed : null,
             borderRadius: BorderRadius.circular(18),
@@ -306,6 +308,7 @@ class GlassSecondaryButton extends StatelessWidget {
       button: true,
       enabled: onPressed != null,
       label: label,
+      excludeSemantics: true,
       child: GlassPanel(
         radius: 18,
         blur: 18,

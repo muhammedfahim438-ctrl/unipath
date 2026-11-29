@@ -5,7 +5,9 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:unipath/data/services/auth_service.dart';
 import 'package:unipath/core/theme/app_theme.dart';
 import 'package:unipath/core/utils/auth_error_message.dart';
+import 'package:unipath/core/utils/validators.dart';
 import 'package:unipath/presentation/widgets/glass/glass_components.dart';
+import 'package:unipath/presentation/screens/auth/registration_screen.dart';
 import 'package:unipath/presentation/screens/student/student_home_screen.dart';
 
 class StudentProfileScreen extends StatefulWidget {
@@ -31,6 +33,8 @@ class _ProfileScreenState extends State<StudentProfileScreen> {
   bool _isLoading = true;
   bool _isSaving = false;
   bool _isEditing = false;
+  bool _needsSetup = false;
+  String? _loadError;
 
   final List<String> _genders = ['Male', 'Female', 'Other'];
   final List<String> _departments = [
@@ -81,6 +85,7 @@ class _ProfileScreenState extends State<StudentProfileScreen> {
   @override
   void initState() {
     super.initState();
+    _emailController.text = AuthService.currentUser?.email ?? '';
     _loadProfile();
   }
 
@@ -97,7 +102,7 @@ class _ProfileScreenState extends State<StudentProfileScreen> {
   // ─── Fill all fields from Firestore data ──────────────────
   void _fillFields(Map<String, dynamic> data) {
     _nameController.text          = data['name']          ?? '';
-    _emailController.text         = data['email']         ?? '';
+    _emailController.text         = data['email'] ?? AuthService.currentUser?.email ?? '';
     _dobController.text           = data['dob']           ?? '';
     _parentContactController.text = data['parentContact'] ?? '';
     _yearOfPassingController.text = data['yearOfPassing'] ?? '';
@@ -114,6 +119,8 @@ class _ProfileScreenState extends State<StudentProfileScreen> {
 
   // ─── FIXED: Load profile using saved mobile from prefs ────
   Future<void> _loadProfile() async {
+    _needsSetup = false;
+    _loadError = null;
     try {
       // 1. Try Firebase Auth phone number first
       String? mobile = AuthService.currentUser?.phoneNumber;
@@ -130,7 +137,7 @@ class _ProfileScreenState extends State<StudentProfileScreen> {
       }
 
       if (mobile == null || mobile.isEmpty) {
-        if (mounted) setState(() => _isLoading = false);
+        if (mounted) setState(() => _needsSetup = true);
         return;
       }
 
@@ -138,11 +145,23 @@ class _ProfileScreenState extends State<StudentProfileScreen> {
 
       // Try Firestore (skip cache since we want fresh data)
       final data = await AuthService.getStudentProfile(mobile);
-      if (data != null && mounted) {
-        setState(() => _fillFields(data));
+      if (!mounted) return;
+      if (data == null) {
+        setState(() => _loadError =
+            'We could not load your profile. Check your connection and try again.');
+        return;
       }
+      setState(() {
+        _needsSetup = false;
+        _loadError = null;
+        _fillFields(data);
+      });
     } catch (e) {
       debugPrint('StudentProfileScreen _loadProfile error: $e');
+      if (mounted) {
+        setState(() => _loadError =
+            'We could not load your profile. Check your connection and try again.');
+      }
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -158,7 +177,6 @@ class _ProfileScreenState extends State<StudentProfileScreen> {
         mobile: _mobileNumber,
         data: {
           'name':          _nameController.text.trim(),
-          'email':         _emailController.text.trim(),
           'gender':        _selectedGender,
           'dob':           _dobController.text.trim(),
           'department':    _selectedDepartment,
@@ -228,7 +246,7 @@ class _ProfileScreenState extends State<StudentProfileScreen> {
             children: [
               Expanded(
                 child: Text(
-                  value.isEmpty ? 'Loading...' : value,
+                  value.isEmpty ? 'Not available' : value,
                   style: const TextStyle(
                       fontSize: 14, color: AppColors.grey),
                 ),
@@ -268,11 +286,8 @@ class _ProfileScreenState extends State<StudentProfileScreen> {
             if (v == null || v.isEmpty) {
               return '$label is required';
             }
-            if (fieldType == 'email') {
-              if (!RegExp(r'^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$')
-                  .hasMatch(v)) {
-                return 'Enter a valid email address';
-              }
+            if (fieldType == 'email' && !isValidEmail(v)) {
+              return 'Enter a valid email address';
             }
             if (fieldType == 'phone') {
               if (v.length != 10 || !RegExp(r'^[0-9]+$').hasMatch(v)) {
@@ -393,6 +408,75 @@ class _ProfileScreenState extends State<StudentProfileScreen> {
     );
   }
 
+  Widget _buildSetupState() {
+    final needsSetup = _needsSetup;
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(24, 20, 24, 32),
+        child: GlassPanel(
+          radius: 28,
+          padding: const EdgeInsets.fromLTRB(24, 30, 24, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              GlassIconBadge(
+                icon: needsSetup
+                    ? CupertinoIcons.person_badge_plus
+                    : CupertinoIcons.wifi_exclamationmark,
+                size: 62,
+                radius: 20,
+                iconSize: 28,
+              ),
+              const SizedBox(height: 18),
+              Text(
+                needsSetup ? 'Finish your student profile' : 'Profile unavailable',
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: AppColors.primaryDark,
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                needsSetup
+                    ? 'This email is signed in, but no student profile is linked to it. Complete registration to book sessions and take assessments.'
+                    : _loadError ?? 'We could not load your profile.',
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: AppColors.grey,
+                  fontSize: 13,
+                  height: 1.5,
+                ),
+              ),
+              const SizedBox(height: 22),
+              GlassPrimaryButton(
+                label: 'Complete registration',
+                icon: CupertinoIcons.person_badge_plus,
+                onPressed: () {
+                  Navigator.pushAndRemoveUntil(
+                    context,
+                    MaterialPageRoute(
+                        builder: (_) => const RegistrationScreen()),
+                    (route) => false,
+                  );
+                },
+              ),
+              if (_loadError != null) ...[
+                const SizedBox(height: 12),
+                GlassSecondaryButton(
+                  label: 'Retry',
+                  icon: CupertinoIcons.refresh,
+                  onPressed: _loadProfile,
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return GlassScaffold(
@@ -418,28 +502,31 @@ class _ProfileScreenState extends State<StudentProfileScreen> {
           ),
         ),
         actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 16),
-            child: GlassRoundButton(
-              icon: _isEditing
-                  ? CupertinoIcons.checkmark
-                  : CupertinoIcons.pencil,
-              size: 38,
-              onTap: () {
-                if (_isEditing) {
-                  _saveProfile();
-                } else {
-                  setState(() => _isEditing = true);
-                }
-              },
+          if (!_needsSetup && _loadError == null)
+            Padding(
+              padding: const EdgeInsets.only(right: 16),
+              child: GlassRoundButton(
+                icon: _isEditing
+                    ? CupertinoIcons.checkmark
+                    : CupertinoIcons.pencil,
+                size: 38,
+                onTap: () {
+                  if (_isEditing) {
+                    _saveProfile();
+                  } else {
+                    setState(() => _isEditing = true);
+                  }
+                },
+              ),
             ),
-          ),
         ],
       ),
       body: _isLoading
           ? const Center(
               child: CircularProgressIndicator(color: AppColors.primary))
-          : Form(
+          : _needsSetup || _loadError != null
+              ? _buildSetupState()
+              : Form(
               key: _formKey,
               child: SingleChildScrollView(
                 padding: const EdgeInsets.fromLTRB(20, 8, 20, 36),
@@ -571,9 +658,8 @@ class _ProfileScreenState extends State<StudentProfileScreen> {
                           const SizedBox(height: 18),
                           _buildReadOnlyField('Mobile Number', _mobileNumber),
                           _buildTextField('Full Name', _nameController),
-                          _buildTextField('Email Address', _emailController,
-                              type: TextInputType.emailAddress,
-                              fieldType: 'email'),
+                          _buildReadOnlyField(
+                              'Email Address', _emailController.text),
                           _buildDropdown('Gender', _selectedGender, _genders,
                               (v) => setState(() => _selectedGender = v!)),
                           _buildTextField('Date of Birth', _dobController,

@@ -64,10 +64,12 @@ class _SplashScreenState extends State<SplashScreen>
       }
 
       if (email != null) {
-        await AuthService.getStudentProfileByEmail(email);
-        final cached = await AuthService.getCachedProfile();
+        final profile = await AuthService.getStudentProfileByEmail(email);
         if (!mounted) return;
-        _navigateTo(cached != null
+        // A local cache is not proof that Firestore still has a usable profile.
+        // Route on the fresh lookup so stale cache cannot strand a student in
+        // a dashboard with no identity data.
+        _navigateTo(profile != null
             ? const StudentHomeScreen()
             : const StudentProfileScreen());
         return;

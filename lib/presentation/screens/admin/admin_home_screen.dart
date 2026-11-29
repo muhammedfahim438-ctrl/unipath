@@ -34,6 +34,7 @@ class _AdminDashboardScreenState extends State<AdminHomeScreen> {
   double _avgRating = 0.0;
 
   bool _isLoading = true;
+  String? _statsError;
 
   @override
   void initState() {
@@ -46,7 +47,12 @@ class _AdminDashboardScreenState extends State<AdminHomeScreen> {
   }
 
   Future<void> _loadStats() async {
-    if (mounted) setState(() => _isLoading = true);
+    if (mounted) {
+      setState(() {
+        _isLoading = true;
+        _statsError = null;
+      });
+    }
 
     try {
       // ✅ Run all queries in parallel — same as Analytics screen
@@ -99,7 +105,13 @@ class _AdminDashboardScreenState extends State<AdminHomeScreen> {
         });
       }
     } catch (e) {
-      if (mounted) setState(() => _isLoading = false);
+      if (mounted) {
+        setState(() {
+          _statsError =
+              'Dashboard numbers could not be loaded. Check your connection and try again.';
+          _isLoading = false;
+        });
+      }
     }
   }
 
@@ -110,6 +122,72 @@ class _AdminDashboardScreenState extends State<AdminHomeScreen> {
       context,
       MaterialPageRoute(builder: (_) => const WelcomeScreen()),
       (route) => false,
+    );
+  }
+
+  Widget _buildStatsError() {
+    return GlassPanel(
+      radius: 24,
+      padding: const EdgeInsets.fromLTRB(22, 24, 22, 22),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const GlassIconBadge(
+            icon: CupertinoIcons.wifi_exclamationmark,
+            size: 46,
+            radius: 14,
+            iconSize: 22,
+          ),
+          const SizedBox(height: 14),
+          const Text(
+            'Numbers unavailable',
+            style: TextStyle(
+              color: AppColors.primaryDark,
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            _statsError ?? 'Dashboard numbers could not be loaded.',
+            style: const TextStyle(
+              color: AppColors.grey,
+              fontSize: 12.5,
+              height: 1.4,
+            ),
+          ),
+          const SizedBox(height: 18),
+          GlassPrimaryButton(
+            label: 'Retry',
+            icon: CupertinoIcons.refresh,
+            onPressed: _loadStats,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildResponsiveGrid({
+    required double childAspectRatio,
+    required List<Widget> children,
+  }) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final columns = constraints.maxWidth >= 1000
+            ? 4
+            : constraints.maxWidth >= 700
+                ? 3
+                : 2;
+        return GridView.count(
+          crossAxisCount: columns,
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          mainAxisSpacing: 16,
+          crossAxisSpacing: 16,
+          childAspectRatio: childAspectRatio,
+          children: children,
+        );
+      },
     );
   }
 
@@ -139,32 +217,35 @@ class _AdminDashboardScreenState extends State<AdminHomeScreen> {
                             color: AppColors.primary),
                       ),
                       const SizedBox(width: 12),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: const [
-                          Text('Hello, Admin',
-                              style: TextStyle(
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.primaryDark)),
-                          Text('Super Admin',
-                              style: TextStyle(
-                                  fontSize: 12, color: AppColors.grey)),
-                        ],
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text('Hello, Admin',
+                                style: TextStyle(
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.primaryDark)),
+                            Text(
+                              AuthService.currentUser?.email ??
+                                  'Administrator',
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                  fontSize: 12, color: AppColors.grey),
+                            ),
+                          ],
+                        ),
                       ),
                     ],
                   ),
                   const SizedBox(height: 24),
 
                   // ── Stats Grid — now shows real values like Analytics ──
-                  GridView.count(
-                    crossAxisCount: 2,
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    mainAxisSpacing: 16,
-                    crossAxisSpacing: 16,
-                    childAspectRatio: 1.4,
-                    children: [
+                  _statsError != null
+                      ? _buildStatsError()
+                      : _buildResponsiveGrid(
+                          childAspectRatio: 1.4,
+                          children: [
                       _buildStatCard(
                         'Total Students',
                         '$_totalStudents',
@@ -216,8 +297,8 @@ class _AdminDashboardScreenState extends State<AdminHomeScreen> {
                         const Color(0xFFF59E0B),
                         const Color(0xFFFEF3C7),
                       ),
-                    ],
-                  ),
+                          ],
+                      ),
                   const SizedBox(height: 24),
 
                   // ── Quick Actions ──
@@ -228,12 +309,7 @@ class _AdminDashboardScreenState extends State<AdminHomeScreen> {
                           color: AppColors.primaryDark)),
                   const SizedBox(height: 16),
 
-                  GridView.count(
-                    crossAxisCount: 2,
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    mainAxisSpacing: 16,
-                    crossAxisSpacing: 16,
+                  _buildResponsiveGrid(
                     childAspectRatio: 1.3,
                     children: [
                       _buildActionCard(
@@ -445,6 +521,7 @@ class _AdminDashboardScreenState extends State<AdminHomeScreen> {
       blur: 18,
       padding: const EdgeInsets.all(15),
       onTap: onTap,
+      semanticLabel: title,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisAlignment: MainAxisAlignment.spaceBetween,

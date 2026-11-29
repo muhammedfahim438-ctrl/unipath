@@ -20,10 +20,10 @@ class EmailOTPService {
 
   static Future<void> sendOTP(String toEmail) async {
     final email = toEmail.trim().toLowerCase();
-    final response = await http.post(
-      Uri.parse('$_baseUrl/api/send-otp'),
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({'email': email}),
+    final response = await _postJson(
+      '/api/send-otp',
+      {'email': email},
+      'Unable to send the code.',
     );
 
     if (response.statusCode != 200) {
@@ -38,13 +38,13 @@ class EmailOTPService {
     String email,
     String enteredOTP,
   ) async {
-    final response = await http.post(
-      Uri.parse('$_baseUrl/api/verify-otp'),
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({
+    final response = await _postJson(
+      '/api/verify-otp',
+      {
         'email': email.trim().toLowerCase(),
         'otp': enteredOTP.trim(),
-      }),
+      },
+      'Unable to verify the code.',
     );
 
     if (response.statusCode != 200) {
@@ -52,7 +52,12 @@ class EmailOTPService {
           _errorFromResponse(response, 'Unable to verify the code.'));
     }
 
-    final dynamic decoded = jsonDecode(response.body);
+    final dynamic decoded;
+    try {
+      decoded = jsonDecode(response.body);
+    } catch (_) {
+      throw Exception('Unexpected verification response. Try again.');
+    }
     if (decoded is! Map<String, dynamic>) {
       throw Exception('Unexpected verification response. Try again.');
     }
@@ -72,6 +77,25 @@ class EmailOTPService {
       token: token,
       isNewUser: decoded['isNewUser'] == true,
     );
+  }
+
+  static Future<http.Response> _postJson(
+    String path,
+    Map<String, dynamic> body,
+    String fallback,
+  ) async {
+    try {
+      return await http.post(
+        Uri.parse('$_baseUrl$path'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode(body),
+      );
+    } on http.ClientException catch (_) {
+      throw Exception(
+          'Network connection failed. Check your internet connection and try again.');
+    } catch (_) {
+      throw Exception('$fallback Try again.');
+    }
   }
 
   static String _errorFromResponse(http.Response response, String fallback) {

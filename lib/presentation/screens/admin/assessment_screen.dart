@@ -21,6 +21,7 @@ class _AdminAssessmentScreenState extends State<AssessmentScreen>
   String? _selectedDept;
   List<Map<String, dynamic>> _departments = [];
   bool _isLoading = true;
+  String? _loadError;
   String _selectedCounsellorDept = 'All';
 
   @override
@@ -37,6 +38,12 @@ class _AdminAssessmentScreenState extends State<AssessmentScreen>
   }
 
   Future<void> _loadData() async {
+    if (mounted) {
+      setState(() {
+        _isLoading = true;
+        _loadError = null;
+      });
+    }
     try {
       final studentsSnap = await FirebaseFirestore.instance
           .collection('students')
@@ -66,7 +73,13 @@ class _AdminAssessmentScreenState extends State<AssessmentScreen>
         });
       }
     } catch (e) {
-      if (mounted) setState(() => _isLoading = false);
+      if (mounted) {
+        setState(() {
+          _loadError =
+              'Student records could not be loaded. Check your connection and try again.';
+          _isLoading = false;
+        });
+      }
     }
   }
 
@@ -180,7 +193,9 @@ class _AdminAssessmentScreenState extends State<AssessmentScreen>
                 ? const Center(
                     child:
                         CircularProgressIndicator(color: AppColors.primary))
-                : TabBarView(
+                : _loadError != null
+                    ? Center(child: _buildErrorState())
+                    : TabBarView(
                     controller: _tabController,
                     children: [
                       _selectedDept == null
@@ -189,6 +204,49 @@ class _AdminAssessmentScreenState extends State<AssessmentScreen>
                       _buildViewAppointment(),
                     ],
                   ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildErrorState() {
+    return GlassPanel(
+      radius: 26,
+      padding: const EdgeInsets.symmetric(horizontal: 34, vertical: 32),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const GlassIconBadge(
+            icon: CupertinoIcons.wifi_exclamationmark,
+            size: 62,
+            radius: 20,
+            iconSize: 28,
+          ),
+          const SizedBox(height: 16),
+          const Text(
+            'Could not load students',
+            style: TextStyle(
+              color: AppColors.primaryDark,
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            _loadError ?? 'Student records could not be loaded.',
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              color: AppColors.grey,
+              fontSize: 12.5,
+              height: 1.4,
+            ),
+          ),
+          const SizedBox(height: 18),
+          GlassPrimaryButton(
+            label: 'Retry',
+            icon: CupertinoIcons.refresh,
+            onPressed: _loadData,
           ),
         ],
       ),
@@ -239,6 +297,8 @@ class _AdminAssessmentScreenState extends State<AssessmentScreen>
             blur: 18,
             padding: const EdgeInsets.all(15),
             onTap: () => setState(() => _selectedDept = dept['name']),
+            semanticLabel:
+                'Open ${dept['name']}, ${dept['students']} students',
             child: Row(
               children: [
                 GlassIconBadge(

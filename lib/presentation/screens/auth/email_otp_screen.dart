@@ -9,6 +9,7 @@ import 'package:unipath/core/utils/auth_error_message.dart';
 import 'package:unipath/data/services/auth_service.dart';
 import 'package:unipath/data/services/email_otp_service.dart';
 import 'package:unipath/presentation/widgets/glass/glass_components.dart';
+import 'package:unipath/presentation/screens/auth/registration_screen.dart';
 import 'package:unipath/presentation/screens/student/student_home_screen.dart';
 import 'package:unipath/presentation/screens/student/student_profile_screen.dart';
 
@@ -111,7 +112,18 @@ class _EmailOtpScreenState extends State<EmailOtpScreen> {
 
       await AuthService.signInWithBrevoToken(result.token!);
       if (widget.isRegistration) {
-        await AuthService.completePendingRegistration();
+        final completed = await AuthService.completePendingRegistration();
+        if (!completed) {
+          if (!mounted) return;
+          _showError('Your registration details expired. Please enter them again.');
+          Navigator.pushAndRemoveUntil(
+            context,
+            MaterialPageRoute(
+                builder: (_) => const RegistrationScreen()),
+            (route) => false,
+          );
+          return;
+        }
       }
 
       final profile =
@@ -314,22 +326,33 @@ class _EmailOtpScreenState extends State<EmailOtpScreen> {
                           fontSize: 13,
                         ),
                       ),
-                      GestureDetector(
-                        onTap: _canResend && !_isResending
-                            ? _resendOtp
-                            : null,
-                        child: Text(
-                          _isResending
-                              ? 'Sending...'
-                              : _canResend
-                                  ? 'Resend code'
-                                  : 'Resend in ${_resendSeconds}s',
-                          style: TextStyle(
-                            color: _canResend && !_isResending
-                                ? AppColors.primary
-                                : AppColors.grey.withValues(alpha: 0.7),
-                            fontWeight: FontWeight.w700,
-                            fontSize: 13,
+                      Semantics(
+                        button: true,
+                        enabled: _canResend && !_isResending,
+                        excludeSemantics: true,
+                        label: _isResending
+                            ? 'Sending code'
+                            : _canResend
+                                ? 'Resend code'
+                                : 'Resend code available in $_resendSeconds seconds',
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: _canResend && !_isResending
+                              ? _resendOtp
+                              : null,
+                          child: Text(
+                            _isResending
+                                ? 'Sending...'
+                                : _canResend
+                                    ? 'Resend code'
+                                    : 'Resend in ${_resendSeconds}s',
+                            style: TextStyle(
+                              color: _canResend && !_isResending
+                                  ? AppColors.primary
+                                  : AppColors.grey.withValues(alpha: 0.7),
+                              fontWeight: FontWeight.w700,
+                              fontSize: 13,
+                            ),
                           ),
                         ),
                       ),

@@ -5,6 +5,7 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import 'package:unipath/core/theme/app_theme.dart';
 import 'package:unipath/core/utils/auth_error_message.dart';
+import 'package:unipath/core/utils/validators.dart';
 import 'package:unipath/data/services/auth_service.dart';
 import 'package:unipath/presentation/widgets/glass/glass_components.dart';
 import 'package:unipath/presentation/screens/admin/admin_home_screen.dart';
@@ -49,7 +50,7 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
       final credential =
           await FirebaseAuth.instance.signInWithEmailAndPassword(
         email: _emailController.text.trim(),
-        password: _passwordController.text.trim(),
+        password: _passwordController.text,
       );
       await credential.user?.reload();
 
@@ -86,6 +87,10 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
         default:
           _showError(friendlyAuthError(e));
       }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isLoading = false);
+      _showError(friendlyAuthError(e));
     }
   }
 
@@ -194,12 +199,11 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
                         fontSize: 14.5,
                       ),
                       validator: (v) {
-                        if (v == null || v.isEmpty) {
+                        if (v == null || v.trim().isEmpty) {
                           return 'Email is required';
                         }
-                        if (!RegExp(r'^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$')
-                            .hasMatch(v)) {
-                          return 'Enter valid email';
+                        if (!isValidEmail(v)) {
+                          return 'Enter a valid email address';
                         }
                         return null;
                       },
