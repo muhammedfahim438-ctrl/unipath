@@ -1,395 +1,218 @@
-# UniPath - NASC College Counselling and Wellness App
+# UniPath - Project Guide
 
-## Project Overview
+## Project overview
 
-**UniPath** is a Flutter mobile application designed for NASC College students to access counselling and wellness services. The app features student authentication, learning style assessments, appointment booking, a chatbot support system, and comprehensive admin dashboard for monitoring analytics and feedback.
+UniPath is a Flutter mobile app for NASC College counselling and wellness. It supports student sign-in, learning-style and cognitive assessments, counsellor appointments, feedback, a rule-based support chatbot, and an admin dashboard.
 
-## Core Purpose
+## Fixed constraints
 
-UniPath bridges students and counsellors through a modern mobile-first platform that:
-- Enables secure student authentication via phone/email OTP
-- Assesses student learning styles through interactive quizzes
-- Facilitates appointment booking with counsellors
-- Provides real-time feedback and thought-tracking systems
-- Offers AI-powered chatbot support
-- Supplies admin analytics and examination workflows
-- Generates CSV reports for institutional insights
+- Brand colour is `#5B21B6`; keep light mode and the existing glassmorphism design.
+- Firebase project is `unipath-nasc`; project number `488930574454`.
+- Firebase CLI is logged in as `muhammedfahim438@gmail.com`.
+- Use Spark / free-tier Firebase features only. No Blaze plan, Gemini/Vertex AI, deployed Cloud Functions, Cloud Scheduler, or paid extensions.
+- Firebase Auth is the only session authority. `SharedPreferences` is a cache, not an authorisation source.
+- Admin access fails closed.
+- Do not fabricate metrics, results, or configuration status.
 
-## Tech Stack
+## Stack
 
 | Layer | Technology |
-|-------|-----------|
-| Frontend | Flutter 3.12+ with Material Design 3 |
-| Backend | Firebase (Auth, Firestore, Messaging) |
-| Local Storage | SharedPreferences |
-| Email | Mailer package (configured but not production-ready) |
-| State | Stateful widgets (no Provider/GetX/Riverpod) |
+|---|---|
+| Frontend | Flutter 3.12+, Dart 3.12+, MaterialApp |
+| Auth | Brevo email OTP + Firebase custom token for students, Email/Password for admins, legacy Firebase Phone Auth |
+| Database | Cloud Firestore with explicit rules and indexes |
+| Observability | Firebase Crashlytics, Firebase Analytics |
+| App integrity | Firebase App Check on Android/iOS |
+| Messaging | Firebase Cloud Messaging |
+| Local cache | `shared_preferences` |
+| Chatbot | Local rule-based `ChatbotEngine`; no paid AI service |
+| Exports | `pdf`, `printing`, `share_plus`, CSV workflows |
 
-## Architecture & Structure
+## Directory map
 
-### Directory Layout
-
-```
+```text
 lib/
-├── main.dart                    # App entry point, Firebase initialization
-├── firebase_options.dart        # Firebase config (auto-generated)
-├── theme.dart                   # AppColors, AppTheme definitions
-│
-├── screens/                     # All UI screens
-│   ├── splash_screen.dart       # Auto-navigation based on auth status
-│   ├── welcome_screen.dart      # Entry point for new users
-│   ├── login_screen.dart        # Phone-based login with OTP
-│   ├── email_login_screen.dart  # Email-based login
-│   ├── email_otp_screen.dart    # Email OTP verification
-│   ├── otp_screen.dart          # Phone OTP verification
-│   ├── register_screen.dart     # Student registration form
-│   ├── dashboard_screen.dart    # Main student dashboard (post-login)
-│   ├── quiz_screen.dart         # Learning style quiz (mandatory before dashboard)
-│   ├── result_screen.dart       # Quiz results
-│   ├── profile_screen.dart      # Student profile view/edit
-│   ├── book_counselling_screen.dart    # Schedule appointments
-│   ├── appointments_screen.dart        # View booked appointments
-│   ├── feedback_thoughts_screen.dart   # Feedback/thoughts hub
-│   ├── feedback_screen.dart     # Feedback submission form
-│   ├── thoughts_screen.dart     # Thoughts/journal submission
-│   ├── chatbot_screen.dart      # AI chatbot conversation
-│   ├── admin_login_screen.dart  # Admin authentication
-│   ├── admin_dashboard_screen.dart     # Admin home
-│   ├── admin_analytics_screen.dart     # Real-time analytics
-│   ├── admin_examination_screen.dart   # Examination management
-│   ├── admin_appointments_screen.dart  # Admin view of all appointments
-│   ├── admin_feedback_screen.dart      # Admin view of all feedback
-│   └── admin_csv_screen.dart    # CSV report generation
-│
-├── services/                    # Business logic & Firebase integration
-│   ├── auth_service.dart        # Phone/email auth, profile CRUD, OTP logic
-│   ├── email_otp_service.dart   # Email OTP generation/verification
-│   ├── csv_service.dart         # CSV export functionality
-│   ├── chatbot_service.dart     # AI chatbot API integration
-│   └── quotes_service.dart      # Daily quotes for motivation
-│
-└── assets/
-    └── icon/
-        └── app_icon.png         # App launcher icon (used by flutter_launcher_icons)
+├── main.dart                         # Firebase init, Crashlytics, Analytics, App Check
+├── firebase_options.dart             # Generated Firebase config
+├── core/theme/app_theme.dart         # Colours and light glass theme
+├── data/services/
+│   ├── auth_service.dart             # Custom-token sign-in, profiles, admin role check
+│   ├── email_otp_service.dart        # Brevo OTP send/verify HTTP client
+│   ├── chatbot_engine.dart           # Rule-based chatbot
+│   ├── csv_export_service.dart       # CSV/report export
+│   ├── housekeeping_service.dart     # Spark-compatible cleanup
+│   └── quotes_service.dart           # Daily quotes
+├── presentation/
+│   ├── screens/auth/                 # Welcome, student login, registration, email OTP, admin login, splash routing
+│   ├── screens/admin/                # Admin home, analytics, appointments, questions, feedback, CSV
+│   ├── screens/student/              # Home, quizzes, booking, appointments, feedback, chatbot, profile
+│   └── widgets/glass/                # Reusable glass components with accessibility semantics
+└── design/                           # Design support assets/docs
+
+firestore.rules                       # Deployed fail-closed Firestore rules
+firestore.indexes.json                # Deployed composite indexes
+firebase.json                         # Firestore rules/indexes, Hosting, Flutter config
+SECURITY_ANALYSIS.md                  # Security review and residual risks
 ```
 
-### Firestore Collections
+## Authentication flows
 
-```
-students/
-  doc_id: "+91{mobile}" or "{email}"
-  ├── mobile: String
-  ├── name: String
-  ├── email: String
-  ├── gender: String
-  ├── dob: String (YYYY-MM-DD)
-  ├── department: String
-  ├── year: String (1st, 2nd, 3rd, 4th)
-  ├── major12th: String
-  ├── yearOfPassing: String
-  ├── parentContact: String
-  ├── learningStyle: String (Visual/Auditory/Kinesthetic - optional)
-  ├── createdAt: ISO8601 timestamp
-  └── isProfileComplete: Boolean
+### Student registration with Brevo OTP
 
-learning_style_results/
-  doc_id: "{email}" or "{mobile}"
-  ├── learningStyle: String (Visual/Auditory/Kinesthetic)
-  ├── scores: { visual: Number, auditory: Number, kinesthetic: Number }
-  ├── completedAt: ISO8601 timestamp
-  └── quizVersion: Number
+1. `RegistrationScreen` validates the form and stores a pending profile locally.
+2. `EmailOTPService.sendOTP()` posts the email to `https://unipath-otp.vercel.app/api/send-otp`; Brevo sends a 6-digit code and the service stores only an HMAC hash in Firestore.
+3. `EmailOtpScreen` collects the code. `EmailOTPService.verifyOTP()` posts it to `/api/verify-otp`; the service consumes the code, finds or creates the Firebase Auth user by email, sets `emailVerified: true`, and returns a Firebase custom token.
+4. `AuthService.signInWithBrevoToken()` exchanges the token with `signInWithCustomToken()` and fails closed if Firebase does not report a verified email.
+5. `AuthService.completePendingRegistration()` writes `students/{normalized-mobile}` and clears the pending profile. Firestore rules independently require the verified email claim.
 
-appointments/
-  doc_id: auto-generated
-  ├── studentMobile: String
-  ├── studentName: String
-  ├── date: String (YYYY-MM-DD)
-  ├── slot: String (Slot 1/2/3/etc)
-  ├── status: String (booked/completed/cancelled)
-  ├── bookedAt: ISO8601 timestamp
-  └── notes: String (optional)
+### Student login with Brevo OTP
 
-feedback/
-  doc_id: auto-generated
-  ├── studentMobile: String
-  ├── studentName: String
-  ├── feedbackText: String
-  ├── submittedAt: ISO8601 timestamp
-  ├── type: String (feedback/thought)
-  └── tags: Array<String> (optional categorization)
+1. `StudentLoginScreen` asks only for the email address and sends a login code.
+2. `EmailOtpScreen` verifies the code and signs in with the returned custom token.
+3. The app routes to home or profile completion with `AuthService.getStudentProfileByEmail()`.
+4. Existing Email/Password and old Email Link student accounts can sign in by OTP because the service locates the Auth user by email; no password reset is required.
 
-email_otps/
-  doc_id: "{email}"
-  ├── otp: String (6-digit)
-  ├── expiresAt: ISO8601 timestamp (10 minutes from creation)
-  └── createdAt: ISO8601 timestamp
+### OTP service
 
-admin_users/
-  doc_id: auto-generated or email
-  ├── email: String
-  ├── password: String (hashed - implementation needed)
-  ├── role: String (admin/counselor)
-  └── createdAt: ISO8601 timestamp
-```
+`unipath-otp/api/send-otp.js` and `verify-otp.js` are Vercel functions, separate from Firebase Cloud Functions. The service account and Brevo key exist only in Vercel environment variables. OTP hashes and rate-limit document IDs use HMAC-SHA256; codes have a 10-minute expiry, 60-second resend cooldown, 5-send/10-minute IP limit, and 5-attempt verification lockout. See `unipath-otp/README.md`.
 
-## Key Features & Implementation Details
+### Compatibility routes
 
-### 1. Authentication Flow
+`EmailLoginScreen` renders `StudentLoginScreen` so old welcome-screen imports keep working; it does not implement a separate sign-in flow. `lib/data/services/email_otp_service.dart` is the live Brevo OTP client.
 
-**Phone-based (Primary)**
-- User enters mobile → `AuthService.sendOTP()` triggers Firebase Phone Auth
-- Firebase sends SMS with code
-- User enters OTP → `AuthService.verifyOTP()` validates and signs in
-- On success: profile check → registration or dashboard
+### Legacy phone sign-in
 
-**Email-based (Alternative)**
-- User enters email → `AuthService.sendEmailOTP()` generates 6-digit OTP
-- OTP stored in `email_otps` collection with 10-min expiry
-- User enters OTP → `AuthService.verifyEmailOTP()` validates
-- On success: profile check → registration or dashboard
+`PhoneOtpScreen` still uses Firebase Phone Auth for existing accounts only. New registrations use Brevo OTP.
 
-**Important Notes**
-- Email OTP is stored in Firestore (not actually emailed in current code) — production needs email service integration
-- Phone auth uses Firebase's built-in SMS verification
-- Credentials cached locally via `SharedPreferences` under `profile` key for fast load
+### Admin sign-in
 
-### 2. Learning Style Quiz
+`AdminLoginScreen` uses Firebase Email/Password. After password sign-in it calls `AuthService.isAdminUser()`, which requires:
 
-**Workflow**
-1. Mandatory on first dashboard access (unless `quizJustCompleted: true`)
-2. Covers 3 learning styles: Visual, Auditory, Kinesthetic
-3. 3-section scoring system for balanced assessment
-4. Results stored in `learning_style_results` collection
-5. Can be checked via both email and mobile identifiers
+- signed-in user with verified email
+- `admin_users/{lowercase-email}` document exists
+- `role == 'admin'`
+- `active != false`
 
-**Files**
-- `quiz_screen.dart` — Quiz UI and questions
-- `result_screen.dart` — Score display and navigation
+Failure signs the user out and shows an authorisation error. Splash routing performs the same check, so an email address alone never implies admin access.
 
-### 3. Dashboard & Navigation
+## Firestore schema
 
-**Student Dashboard Features**
-- Greeting with name
-- Feature grid: Book Counselling, Appointments, Feedback/Thoughts, Chatbot
-- Upcoming session banner (static placeholder)
-- Bottom navigation bar (4 tabs)
-- Daily motivation quote on first access each day
+Document IDs and fields below are the current working schema. Do not revert to older names such as `phone`, `bookedAt`, `slot`, `feedbackText`, `learningStyle`, or `completedAt`.
 
-**Navigation Pattern**
-- All screens use `Navigator.push()` (maintains history)
-- Logout uses `pushAndRemoveUntil()` to clear stack
-- Quiz completion uses `pushReplacement()` to prevent back loops
+```text
+students/{normalized-mobile}
+  mobile, name, email, gender, dob, department, year,
+  major12th, yearOfPassing, parentContact,
+  createdAt, isProfileComplete
 
-### 4. Caching Strategy
+admin_users/{lowercase-email}
+  email, role: 'admin', active: true
 
-**Local Profile Cache**
-- Stored in `SharedPreferences` under key `profile`
-- Stores complete student object for fast offline access
-- Cleared on logout or when department field detects outdated schema
-- Used to skip Firestore fetches on app restart
+appointments/{auto-id}
+  studentName, department, mobile, email, year,
+  date, dateTimestamp, time, counsellor, session,
+  status, createdAt
 
-**Cache Invalidation**
-- Old department values clear cache automatically (schema evolution)
-- Manual clear via `AuthService.clearCache()`
-- Updated on successful registration/profile update
+appointment_slots/{appointment-id}
+  appointmentId, date, time, counsellor, status, createdAt
+  PII-free availability projection used by booking screens
 
-### 5. Admin System
+notifications/{appointment-id}
+  appointmentId, type, title, message, studentName,
+  date, time, counsellor, isRead, createdAt
 
-**Admin Screens**
-- `admin_login_screen.dart` — Currently basic (security notes below)
-- `admin_dashboard_screen.dart` — Home with navigation
-- `admin_analytics_screen.dart` — Real-time student/appointment metrics
-- `admin_examination_screen.dart` — Exam/quiz management (Firebase-connected)
-- `admin_csv_screen.dart` — Report generation & export
-- `admin_appointments_screen.dart` — Full appointment management
-- `admin_feedback_screen.dart` — Feedback review interface
+feedback/{auto-id}
+  rating, ratingLabel, feedback, isAnonymous,
+  studentName, department, mobile, createdAt
 
-**CSV Export** (`csv_service.dart`)
-- Generates formatted reports from Firestore data
-- Supports filtering by date/department
-- Exported via `share_plus` package
-- Production: may need cloud functions for large datasets
+thoughts/{auto-id}
+  text, department, createdAt
 
-### 6. Real-time Features
+learning_style_results/{lowercase-email-or-normalized-mobile}
+  name, department, year, mobile, email,
+  visual_score, auditory_score, kinesthetic_score,
+  dominant_style, total_score, score_percent,
+  date, createdAt
 
-**Firebase Messaging** (configured but minimal usage)
-- Set up in `firebase_core` initialization
-- Can be extended for push notifications
+cognitive_results/{lowercase-email-or-normalized-mobile}
+  mobile, name, email, department, year,
+  totalScore, maxScore, domainScores, domainMax,
+  answers, totalQuestions, createdAt, date
 
-**Firestore Listeners** (optional/not fully implemented)
-- Streams can replace snapshot calls for live updates
-- Consider for analytics dashboard refresh
+cognitive_questions/{auto-id}
+  domain, order, text, options, scores, createdAt
+  admin-managed; student-readable
 
-## Common Patterns & Conventions
-
-### Service Methods
-
-All Firebase operations are in `*_service.dart` files. They are **static** and follow this pattern:
-
-```dart
-static Future<ReturnType> methodName({required String param}) async {
-  try {
-    // Firebase operation
-    return result;
-  } catch (e) {
-    // Rethrow or handle
-    rethrow;
-  }
-}
+quotes/{auto-id}
+  admin-managed daily quotes
 ```
 
-### Error Handling
+Normalization rules:
 
-- Services throw exceptions for caller to handle
-- UI shows SnackBar or AlertDialog for user feedback
-- Network errors gracefully default to cached data where applicable
+- Mobile: 10 digits become `+91<digits>`; 12 digits starting with `91` become `+91<digits>`.
+- Email: trimmed and lowercased everywhere.
+- Quiz-result document ID: lowercase verified email for email OTP users and admins, normalized verified phone for legacy phone users.
 
-### Theme Colors
+## Firestore rules summary
 
-Defined in `theme.dart`:
-- `AppColors.primary` — Main brand color
-- `AppColors.primaryDark` — Darker shade
-- `AppColors.primaryLight` — Lighter shade
-- `AppColors.white`, `AppColors.grey`, `AppColors.background`
-- Feature colors: `AppColors.blue`, `AppColors.orange`, `AppColors.green`
+The deployed ruleset:
 
-Use `AppTheme.theme` for consistent Material Design theming.
+- requires verified Firebase Auth identity for writes;
+- restricts admin role documents to admin writes and self-read of the caller's own role;
+- restricts student profile reads/writes to the owner or admin;
+- maintains an owner-only `student_emails/{lowercase-email}` mapping so OTP login can read a profile by document ID instead of a list query;
+- ties appointment slot creation to its appointment in the same batch using `getAfter()`/`existsAfter()`;
+- ties notifications to an appointment owned by the caller;
+- enforces exact key sets, string type/length checks, numeric/map type checks, and server-created timestamps;
+- makes quiz questions and quotes admin-managed;
+- fails closed on missing role, denied reads, or malformed identity.
 
-### Widgets
+See `SECURITY_ANALYSIS.md` for the full audit, residual risks, and recommended production hardening.
 
-- **Stateless**: Reusable, no lifecycle
-- **Stateful**: Screens and complex components with `initState`, state updates
-- **Private widgets**: Prefixed with `_` (e.g., `_FeatureCard`)
+## Firebase console setup still required
 
-## Important Notes & Known Issues
+The code and rules are deployed, but these console steps remain user/account actions:
 
-### Security Concerns (Production Notes)
+1. Keep Email/Password enabled for admins; students use Brevo OTP and do not enter a password. Do not enable Email Link.
+2. Keep Phone Auth enabled only for legacy users.
+3. Authorise `unipath-nasc.firebaseapp.com`, `localhost`, `127.0.0.1`, and every deployed hosting domain.
+4. Deploy `unipath-otp` to Vercel with the Firebase service account, Brevo key, and `OTP_HASH_SECRET` environment variables.
+5. Create the first admin Auth user and `admin_users/{lowercase-email}` role document.
+6. Enable release App Check providers: Play Integrity for Android and App Attest/DeviceCheck for Apple.
+7. Seed `cognitive_questions` from the admin screen or console.
 
-1. **Admin authentication** — Current `admin_login_screen.dart` is placeholder; implement:
-   - Password hashing (bcrypt/Argon2)
-   - JWT or session tokens
-   - Admin role verification in Firestore rules
-
-2. **Firestore Rules** — No security rules visible; add:
-   - Students can only read/write own profile
-   - Admin endpoints restricted by role
-   - Email OTP collection: TTL-based cleanup
-
-3. **Email OTP** — Currently stored in Firestore, not sent via email
-   - Integrate with SendGrid / Firebase Extensions for production
-   - Implement rate limiting on OTP requests
-
-4. **Firebase Credentials** — Firebase config in `firebase_options.dart` is public
-   - Firestore rules are the primary security layer
-   - No API keys or secrets in code ✓
-
-### Code Quirks & TODOs
-
-- **Quote service** — May have placeholder or hardcoded quotes; expand with API
-- **Chatbot service** — Structure exists; actual NLP/API integration needed
-- **Email send** — Mailer package added but not fully integrated; use Firebase Extensions
-- **Offline mode** — Caching works but no explicit sync strategy for changes made offline
-
-## Development Workflow
-
-### Getting Started
-
-1. **Install Flutter** (3.12+)
-   ```bash
-   flutter --version
-   flutter pub get
-   ```
-
-2. **Configure Firebase**
-   ```bash
-   flutterfire configure
-   # Selects platforms and regenerates firebase_options.dart
-   ```
-
-3. **Run App**
-   ```bash
-   flutter run
-   # Or specify device: flutter run -d <device_id>
-   ```
-
-### Testing Locally
-
-- **Phone login test**: Use Firebase Console to generate test numbers
-- **Email login test**: Any email works; OTP stored in Firestore under `email_otps`
-- **Admin dashboard**: Create test admin in Firestore `admin_users` collection
-
-### Build & Release
+## Development commands
 
 ```bash
-# Android APK (debug)
-flutter build apk --debug
-
-# Android App Bundle (release)
-flutter build appbundle --release
-
-# iOS (requires Xcode and provisioning)
-flutter build ios --release
+flutter pub get
+flutter analyze --no-fatal-infos --no-fatal-warnings
+flutter test
+flutter run
 ```
 
-## Git & Deployment
+Validate and deploy Firestore configuration:
 
-### Branch Strategy
+```bash
+npx -y firebase-tools@latest deploy \
+  --only firestore:rules,firestore:indexes \
+  --project unipath-nasc --dry-run
 
-- **main** — Production-ready code
-- **fahim** — Current development branch
-- Feature branches for new features
-
-### Before Pushing to Main
-
-1. Resolve merge conflicts in `README.md` (currently has merge conflict markers)
-2. Test on real device (not just emulator)
-3. Verify admin screens don't expose credentials
-4. Update version in `pubspec.yaml` if shipping release
-
-### Firebase Rules (Add to Production)
-
-```json
-rules_version = '2';
-service cloud.firestore {
-  match /databases/{database}/documents {
-    // Students can read/write own profile
-    match /students/{document=**} {
-      allow read, write: if request.auth.uid != null;
-    }
-    // Admin-only collections
-    match /admin_users/{document=**} {
-      allow read, write: if hasRole('admin');
-    }
-  }
-  
-  function hasRole(role) {
-    return get(/databases/$(database)/documents/admin_users/$(request.auth.uid)).data.role == role;
-  }
-}
+npx -y firebase-tools@latest deploy \
+  --only firestore:rules,firestore:indexes \
+  --project unipath-nasc
 ```
 
-## External Services
+## Known limitations
 
-- **Firebase Project**: `unipath-nasc` (Google Cloud)
-- **Firebase Messaging**: Configured, can receive push notifications
-- **Cloud Functions**: Python 3.12 runtime available (see `firebase.json`)
-- **Mailer**: Set up for email sending (requires configuration in code)
-
-## Next Steps for Contributors
-
-1. Fix merge conflict in `README.md`
-2. Implement email service integration (SendGrid or Firebase Extension)
-3. Add Firestore security rules
-4. Enhance admin authentication (JWT, hashing)
-5. Expand chatbot with real NLP/API
-6. Add comprehensive unit and widget tests
-7. Implement offline-first sync strategy
-8. Add analytics tracking (Firebase Analytics)
-
-## Contact & Questions
-
-This is a collaborative project. For architecture questions or feature requests, refer to the latest commits and Firebase console for data schema validation.
-
----
-
-**Last Updated**: June 2026 | **Status**: Active Development
+- Appointment availability uses a client read before a batched write; simultaneous bookings of the same slot are still possible. Use a deterministic slot lock for production.
+- App Check is activated client-side but not required by rules and not activated on web.
+- Crashlytics has no Flutter web implementation; all Crashlytics calls in `main.dart` are guarded by `!kIsWeb` (otherwise web startup throws `pluginConstants['isCrashlyticsCollectionEnabled'] != null`).
+- After adding a Firebase plugin, delete `.dart_tool/flutter_build/` before building web. A stale generated `web_plugin_registrant.dart` omits new plugins and causes web `channel-error` failures (for example, Analytics `logEvent`).
+- `GlassScaffold` is built on `CupertinoPageScaffold`, so it has no `Material` ancestor. The transparent `Material` in `MaterialApp.builder` (`lib/main.dart`) is required by every `TextField`/`TextFormField`/`DropdownButton` route; removing it causes `No Material widget found` in debug builds.
+- Cleanup is client-side and runs when an admin opens the app; Spark has no scheduled server cleanup.
+- Legacy quiz-result documents with old IDs or schemas may need migration before they are visible under the strict rules.
+- There is no committed Firestore emulator rule-test suite; use the Security Rules simulator before broad release.
+- The AI-generated-code audit hardening excludes `dob`/`parentContact` from local caches and clears pending registration PII on logout, but Firestore rules still need cross-identity field constraints and rule-unit tests before broad release.
+- No Firebase Cloud Functions are deployed. The unused `functions/` template folder was removed; `firebase.json` contains no functions config. The Brevo OTP service runs on Vercel.
+- No full live Brevo → Firebase custom-token end-to-end test has been run in this workspace. The live endpoint is still old: `GET /api/health` returns 404, CORS/cache headers are pre-hardening, and send returns 500 `{"error":"Error: Invalid JSON"}` before reaching Brevo. The hardened service now accepts raw or base64 service-account JSON and reports version `2026-11-29-custom-token-hardened-v2`. Redeploy `unipath-otp` from an authenticated Vercel session, then smoke-test registration and login.
+- Release APK builds succeed with Crashlytics Gradle plugin `3.0.8`; the remaining Kotlin Gradle Plugin warning from Firebase and `share_plus` plugins is non-blocking for current builds. Release builds currently use debug signing.

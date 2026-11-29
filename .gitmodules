@@ -1,0 +1,3 @@
+[submodule "unipath-otp"]
+	path = unipath-otp
+	url = https://github.com/muhammedfahim438-ctrl/unipath-otp.git

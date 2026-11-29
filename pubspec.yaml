@@ -10,6 +10,7 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  liquid_glass_widgets: ^1.22.0
 
   cupertino_icons: ^1.0.8
   firebase_core: ^4.10.0
@@ -23,6 +24,10 @@ dependencies:
   http: ^1.6.0
   pdf: ^3.13.0
   printing: ^5.15.0
+  firebase_crashlytics: ^5.4.1
+  firebase_analytics: ^12.6.1
+  firebase_app_check: ^0.4.9
+  app_links: ^7.2.2
 
 dev_dependencies:
   flutter_test:

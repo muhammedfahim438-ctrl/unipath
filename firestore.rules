@@ -1,0 +1,445 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ── Identity helpers ──────────────────────────────────────────────
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    // Brevo OTP custom-token users and legacy phone-OTP users are verified identities.
+    function hasVerifiedIdentity() {
+      return isSignedIn() && (
+          (authEmail() != '' && request.auth.token.email_verified == true)
+          || authPhone() != '');
+    }
+
+    function authEmail() {
+      return isSignedIn() && request.auth.token.email != null
+          ? request.auth.token.email.lower()
+          : '';
+    }
+
+    function authPhone() {
+      return isSignedIn() && request.auth.token.phone_number != null
+          ? request.auth.token.phone_number
+          : '';
+    }
+
+    function lowerOrEmpty(value) {
+      return value is string ? value.lower() : '';
+    }
+
+    function isAdmin() {
+      return isVerified()
+          && authEmail() != ''
+          && exists(/databases/$(database)/documents/admin_users/$(authEmail()))
+          && get(/databases/$(database)/documents/admin_users/$(authEmail())).data.role == 'admin'
+          && get(/databases/$(database)/documents/admin_users/$(authEmail())).data.get('active', true) != false;
+    }
+
+    function isSelfStudent(data) {
+      return (authEmail() != '' && lowerOrEmpty(data.get('email', '')) == authEmail())
+          || (authPhone() != '' && data.get('mobile', '') == authPhone());
+    }
+
+    function hasOnlyKeys(data, keys) {
+      return data.keys().hasOnly(keys);
+    }
+
+    function hasAllKeys(data, keys) {
+      return data.keys().hasAll(keys);
+    }
+
+    function changedOnly(keys) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys);
+    }
+
+    function isText(value, maxLength) {
+      return value is string && value.size() <= maxLength;
+    }
+
+    function isNonEmptyText(value, maxLength) {
+      return isText(value, maxLength) && value.size() > 0;
+    }
+
+    // ── Admin roles: console-managed only ─────────────────────────────
+    // Create one doc per admin: admin_users/<lowercase-email>
+    // with { email, uid, role: 'admin', active: true }.
+    match /admin_users/{email} {
+      allow read: if isSignedIn() && email.lower() == authEmail();
+      allow create, update, delete: if isAdmin();
+    }
+
+    // ── Student profiles ──────────────────────────────────────────────
+    match /students/{studentId} {
+      allow get, list: if isAdmin()
+          || (isSignedIn() && isSelfStudent(resource.data));
+
+      allow create: if isAdmin()
+          || (isVerified()
+              && hasAllKeys(request.resource.data, [
+                   'mobile', 'name', 'email', 'gender', 'dob',
+                   'department', 'year', 'major12th', 'yearOfPassing',
+                   'parentContact', 'createdAt', 'isProfileComplete'
+                 ])
+              && hasOnlyKeys(request.resource.data, [
+                   'mobile', 'name', 'email', 'gender', 'dob',
+                   'department', 'year', 'major12th', 'yearOfPassing',
+                   'parentContact', 'createdAt', 'isProfileComplete'
+                 ])
+              && isNonEmptyText(request.resource.data.mobile, 20)
+              && isNonEmptyText(request.resource.data.name, 100)
+              && isText(request.resource.data.email, 254)
+              && isText(request.resource.data.gender, 40)
+              && isText(request.resource.data.dob, 40)
+              && isText(request.resource.data.department, 100)
+              && isText(request.resource.data.year, 50)
+              && isText(request.resource.data.major12th, 100)
+              && isText(request.resource.data.yearOfPassing, 20)
+              && isText(request.resource.data.parentContact, 40)
+              && request.resource.data.mobile == studentId
+              && lowerOrEmpty(request.resource.data.email) == authEmail()
+              && request.resource.data.createdAt == request.time
+              && request.resource.data.isProfileComplete == true);
+
+      allow update: if isAdmin()
+          || (isSelfStudent(resource.data)
+              && changedOnly([
+                   'name', 'gender', 'dob', 'department', 'year',
+                   'major12th', 'yearOfPassing', 'parentContact'
+                 ])
+              && isNonEmptyText(request.resource.data.name, 100)
+              && isText(request.resource.data.gender, 40)
+              && isText(request.resource.data.dob, 40)
+              && isText(request.resource.data.department, 100)
+              && isText(request.resource.data.year, 50)
+              && isText(request.resource.data.major12th, 100)
+              && isText(request.resource.data.yearOfPassing, 20)
+              && isText(request.resource.data.parentContact, 40)
+              && request.resource.data.mobile == resource.data.mobile
+              && lowerOrEmpty(request.resource.data.email)
+                  == lowerOrEmpty(resource.data.email));
+
+      allow delete: if isAdmin();
+    }
+
+    // ── Email -> mobile lookup for OTP sign-in ───────────────────────
+    // A document read by ID is authorizable here; a list/query cannot be
+    // checked per document by rules. This keeps email OTP login reliable.
+    match /student_emails/{email} {
+      allow read: if isAdmin()
+          || (isSignedIn() && email.lower() == authEmail());
+
+      allow create, update: if isAdmin()
+          || (isVerified()
+              && email.lower() == authEmail()
+              && hasOnlyKeys(request.resource.data, ['email', 'mobile'])
+              && lowerOrEmpty(request.resource.data.email) == email.lower()
+              && isNonEmptyText(request.resource.data.mobile, 20));
+
+      allow delete: if isAdmin();
+    }
+
+    // ── Appointments (contain student PII) ────────────────────────────
+    match /appointments/{appointmentId} {
+      allow get, list: if isAdmin()
+          || (isSignedIn() && isSelfStudent(resource.data));
+
+      allow create: if hasVerifiedIdentity()
+          && hasAllKeys(request.resource.data, [
+               'studentName', 'department', 'mobile', 'email', 'year',
+               'date', 'dateTimestamp', 'time', 'counsellor', 'session',
+               'status', 'createdAt'
+             ])
+          && hasOnlyKeys(request.resource.data, [
+               'studentName', 'department', 'mobile', 'email', 'year',
+               'date', 'dateTimestamp', 'time', 'counsellor', 'session',
+               'status', 'createdAt'
+             ])
+          && isNonEmptyText(request.resource.data.studentName, 100)
+          && isText(request.resource.data.department, 100)
+          && isText(request.resource.data.mobile, 20)
+          && isText(request.resource.data.email, 254)
+          && isText(request.resource.data.year, 50)
+          && isNonEmptyText(request.resource.data.date, 40)
+          && isNonEmptyText(request.resource.data.time, 20)
+          && isNonEmptyText(request.resource.data.counsellor, 100)
+          && isText(request.resource.data.session, 100)
+          && request.resource.data.dateTimestamp is timestamp
+          && request.resource.data.status == 'pending'
+          && request.resource.data.createdAt == request.time
+          && ((authEmail() != ''
+                  && lowerOrEmpty(request.resource.data.email) == authEmail())
+              || (authPhone() != ''
+                  && request.resource.data.mobile == authPhone()));
+
+      allow update: if isAdmin()
+          || (isSelfStudent(resource.data)
+              && changedOnly(['status'])
+              && request.resource.data.status == 'cancelled');
+
+      allow delete: if isAdmin();
+    }
+
+    // ── PII-free availability projection ─────────────────────────────
+    // Students may read slots and create a pending slot with the same ID as
+    // their appointment. getAfter() sees the whole batch, so a slot cannot be
+    // created without its matching appointment in the same commit.
+    match /appointment_slots/{slotId} {
+      allow read: if isSignedIn();
+
+      allow create: if hasVerifiedIdentity()
+          && hasAllKeys(request.resource.data, [
+               'appointmentId', 'date', 'time', 'counsellor', 'status', 'createdAt'
+             ])
+          && hasOnlyKeys(request.resource.data, [
+               'appointmentId', 'date', 'time', 'counsellor', 'status', 'createdAt'
+             ])
+          && request.resource.data.appointmentId == slotId
+          && request.resource.data.status == 'pending'
+          && request.resource.data.createdAt == request.time
+          && isNonEmptyText(request.resource.data.date, 40)
+          && isNonEmptyText(request.resource.data.time, 20)
+          && isNonEmptyText(request.resource.data.counsellor, 100)
+          && existsAfter(/databases/$(database)/documents/appointments/$(slotId))
+          && isSelfStudent(
+              getAfter(/databases/$(database)/documents/appointments/$(slotId)).data)
+          && request.resource.data.date
+              == getAfter(/databases/$(database)/documents/appointments/$(slotId)).data.date
+          && request.resource.data.time
+              == getAfter(/databases/$(database)/documents/appointments/$(slotId)).data.time
+          && request.resource.data.counsellor
+              == getAfter(/databases/$(database)/documents/appointments/$(slotId)).data.counsellor;
+
+      allow update: if isAdmin()
+          || (hasVerifiedIdentity()
+              && changedOnly(['status'])
+              && request.resource.data.status == 'cancelled'
+              && exists(/databases/$(database)/documents/appointments/$(resource.data.appointmentId))
+              && isSelfStudent(
+                  get(/databases/$(database)/documents/appointments/$(resource.data.appointmentId)).data)
+              && getAfter(/databases/$(database)/documents/appointments/$(resource.data.appointmentId)).data.status
+                  == 'cancelled');
+
+      allow delete: if isAdmin();
+    }
+
+    // ── Faculty notifications ─────────────────────────────────────────
+    // Notification ID must match the appointment it reports, so a student
+    // cannot fabricate notifications for someone else's booking.
+    match /notifications/{notificationId} {
+      allow read: if isAdmin();
+
+      allow create: if hasVerifiedIdentity()
+          && hasAllKeys(request.resource.data, [
+               'appointmentId', 'type', 'title', 'message', 'studentName',
+               'date', 'time', 'counsellor', 'isRead', 'createdAt'
+             ])
+          && hasOnlyKeys(request.resource.data, [
+               'appointmentId', 'type', 'title', 'message', 'studentName',
+               'date', 'time', 'counsellor', 'isRead', 'createdAt'
+             ])
+          && request.resource.data.appointmentId == notificationId
+          && exists(/databases/$(database)/documents/appointments/$(notificationId))
+          && isSelfStudent(
+              get(/databases/$(database)/documents/appointments/$(notificationId)).data)
+          && request.resource.data.type == 'new_booking'
+          && request.resource.data.isRead == false
+          && request.resource.data.createdAt == request.time
+          && isNonEmptyText(request.resource.data.title, 200)
+          && isNonEmptyText(request.resource.data.message, 500)
+          && isText(request.resource.data.studentName, 100)
+          && isText(request.resource.data.date, 40)
+          && isText(request.resource.data.time, 20)
+          && isText(request.resource.data.counsellor, 100);
+
+      allow update, delete: if isAdmin();
+    }
+
+    // ── Feedback ──────────────────────────────────────────────────────
+    match /feedback/{feedbackId} {
+      allow read, update, delete: if isAdmin();
+
+      allow create: if hasVerifiedIdentity()
+          && hasAllKeys(request.resource.data, [
+               'rating', 'ratingLabel', 'feedback', 'isAnonymous',
+               'studentName', 'department', 'mobile', 'createdAt'
+             ])
+          && hasOnlyKeys(request.resource.data, [
+               'rating', 'ratingLabel', 'feedback', 'isAnonymous',
+               'studentName', 'department', 'mobile', 'createdAt'
+             ])
+          && request.resource.data.rating is int
+          && request.resource.data.rating >= 1
+          && request.resource.data.rating <= 5
+          && isNonEmptyText(request.resource.data.ratingLabel, 50)
+          && isNonEmptyText(request.resource.data.feedback, 2000)
+          && isText(request.resource.data.studentName, 100)
+          && isText(request.resource.data.department, 100)
+          && isText(request.resource.data.mobile, 20)
+          && request.resource.data.createdAt == request.time
+          && (request.resource.data.isAnonymous
+              ? (request.resource.data.studentName == 'Anonymous'
+                  && request.resource.data.mobile == '')
+              : ((authPhone() != ''
+                      && request.resource.data.mobile == authPhone())
+                  || (authEmail() != ''
+                      && request.resource.data.mobile == '')));
+    }
+
+    // ── Anonymous thoughts feed ───────────────────────────────────────
+    match /thoughts/{thoughtId} {
+      allow read: if isSignedIn();
+
+      allow create: if isSignedIn()
+          && hasOnlyKeys(request.resource.data, ['text', 'department', 'createdAt'])
+          && isNonEmptyText(request.resource.data.text, 1000)
+          && isText(request.resource.data.department, 100)
+          && request.resource.data.createdAt == request.time;
+
+      allow update: if false;
+      allow delete: if isAdmin();
+    }
+
+    // ── Daily quotes: admin-managed ───────────────────────────────────
+    match /quotes/{quoteId} {
+      allow read: if isSignedIn();
+      allow create, update, delete: if isAdmin();
+    }
+
+    // ── Cognitive questions: admin-managed, student-readable ──────────
+    match /cognitive_questions/{questionId} {
+      allow read: if isSignedIn();
+      allow create, update, delete: if isAdmin();
+    }
+
+    // ── Quiz results: doc ID is the verified email or verified phone ──
+    match /learning_style_results/{resultId} {
+      allow get, list: if isAdmin()
+          || (isSignedIn()
+              && (resultId.lower() == authEmail() || resultId == authPhone()));
+
+      allow create: if hasVerifiedIdentity()
+          && hasAllKeys(request.resource.data, [
+               'name', 'department', 'year', 'mobile', 'email',
+               'visual_score', 'auditory_score', 'kinesthetic_score',
+               'dominant_style', 'total_score', 'score_percent',
+               'date', 'createdAt'
+             ])
+          && hasOnlyKeys(request.resource.data, [
+               'name', 'department', 'year', 'mobile', 'email',
+               'visual_score', 'auditory_score', 'kinesthetic_score',
+               'dominant_style', 'total_score', 'score_percent',
+               'date', 'createdAt'
+             ])
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.visual_score is int
+          && request.resource.data.auditory_score is int
+          && request.resource.data.kinesthetic_score is int
+          && request.resource.data.total_score is int
+          && request.resource.data.score_percent is int
+          && ((resultId.lower() == authEmail()
+               && lowerOrEmpty(request.resource.data.email) == authEmail())
+              || (resultId == authPhone()
+                  && request.resource.data.mobile == authPhone()));
+
+      allow update: if hasVerifiedIdentity()
+          && hasAllKeys(request.resource.data, [
+               'name', 'department', 'year', 'mobile', 'email',
+               'visual_score', 'auditory_score', 'kinesthetic_score',
+               'dominant_style', 'total_score', 'score_percent',
+               'date', 'createdAt'
+             ])
+          && hasOnlyKeys(request.resource.data, [
+               'name', 'department', 'year', 'mobile', 'email',
+               'visual_score', 'auditory_score', 'kinesthetic_score',
+               'dominant_style', 'total_score', 'score_percent',
+               'date', 'createdAt'
+             ])
+          && request.resource.data.createdAt == resource.data.createdAt
+          && isNonEmptyText(request.resource.data.name, 100)
+          && isText(request.resource.data.department, 100)
+          && isText(request.resource.data.year, 50)
+          && isText(request.resource.data.mobile, 20)
+          && isText(request.resource.data.email, 254)
+          && isNonEmptyText(request.resource.data.dominant_style, 50)
+          && isNonEmptyText(request.resource.data.date, 40)
+          && request.resource.data.visual_score is int
+          && request.resource.data.auditory_score is int
+          && request.resource.data.kinesthetic_score is int
+          && request.resource.data.total_score is int
+          && request.resource.data.score_percent is int
+          && ((resultId.lower() == authEmail()
+               && lowerOrEmpty(request.resource.data.email) == authEmail())
+              || (resultId == authPhone()
+                  && request.resource.data.mobile == authPhone()));
+
+      allow delete: if isAdmin();
+    }
+
+    match /cognitive_results/{resultId} {
+      allow get, list: if isAdmin()
+          || (isSignedIn()
+              && (resultId.lower() == authEmail() || resultId == authPhone()));
+
+      allow create: if hasVerifiedIdentity()
+          && hasAllKeys(request.resource.data, [
+               'mobile', 'name', 'email', 'department', 'year',
+               'totalScore', 'maxScore', 'domainScores', 'domainMax',
+               'answers', 'totalQuestions', 'createdAt', 'date'
+             ])
+          && hasOnlyKeys(request.resource.data, [
+               'mobile', 'name', 'email', 'department', 'year',
+               'totalScore', 'maxScore', 'domainScores', 'domainMax',
+               'answers', 'totalQuestions', 'createdAt', 'date'
+             ])
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.totalScore is int
+          && request.resource.data.maxScore is int
+          && request.resource.data.totalQuestions is int
+          && request.resource.data.domainScores is map
+          && request.resource.data.domainMax is map
+          && request.resource.data.answers is map
+          && ((resultId.lower() == authEmail()
+               && lowerOrEmpty(request.resource.data.email) == authEmail())
+              || (resultId == authPhone()
+                  && request.resource.data.mobile == authPhone()));
+
+      allow update: if hasVerifiedIdentity()
+          && hasAllKeys(request.resource.data, [
+               'mobile', 'name', 'email', 'department', 'year',
+               'totalScore', 'maxScore', 'domainScores', 'domainMax',
+               'answers', 'totalQuestions', 'createdAt', 'date'
+             ])
+          && hasOnlyKeys(request.resource.data, [
+               'mobile', 'name', 'email', 'department', 'year',
+               'totalScore', 'maxScore', 'domainScores', 'domainMax',
+               'answers', 'totalQuestions', 'createdAt', 'date'
+             ])
+          && request.resource.data.createdAt == resource.data.createdAt
+          && isNonEmptyText(request.resource.data.name, 100)
+          && isText(request.resource.data.department, 100)
+          && isText(request.resource.data.year, 50)
+          && isText(request.resource.data.mobile, 20)
+          && isText(request.resource.data.email, 254)
+          && isNonEmptyText(request.resource.data.date, 40)
+          && request.resource.data.totalScore is int
+          && request.resource.data.maxScore is int
+          && request.resource.data.totalQuestions is int
+          && request.resource.data.domainScores is map
+          && request.resource.data.domainMax is map
+          && request.resource.data.answers is map
+          && ((resultId.lower() == authEmail()
+               && lowerOrEmpty(request.resource.data.email) == authEmail())
+              || (resultId == authPhone()
+                  && request.resource.data.mobile == authPhone()));
+
+      allow delete: if isAdmin();
+    }
+  }
+}
